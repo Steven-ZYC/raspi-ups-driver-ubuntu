@@ -1,0 +1,15 @@
+# Build artifacts
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.o
+modules.order
+Module.symvers
+.*.cmd
+
+# Compiled device tree overlay
+overlay/*.dtbo
+
+# Editor / IDE
+.claude/

@@ -1,0 +1,17 @@
+[Unit]
+Description=UPS HAT E Shutdown Monitor
+Documentation=https://github.com/example/ups-hat-battery
+After=multi-user.target
+Wants=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ups_shutdown.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ups-shutdown
+
+[Install]
+WantedBy=multi-user.target
