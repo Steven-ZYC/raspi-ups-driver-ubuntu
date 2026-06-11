@@ -17,7 +17,7 @@ import sys
 
 SYSFS = "/sys/class/power_supply/ups_battery"
 LOW_VOL = 3500          # mV per cell
-LOW_PERCENT = 5         # % battery capacity
+LOW_PERCENT = 10        # % battery capacity
 MIN_CURRENT = 50        # mA
 SUSTAIN_COUNT = 30      # 30 × 2s = 60s
 CHECK_INTERVAL = 2      # seconds
