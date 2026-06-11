@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 SYSFS = "/sys/class/power_supply/ups_battery"
-LOW_VOL = 3150          # mV per cell
+LOW_VOL = 3500          # mV per cell
+LOW_PERCENT = 5         # % battery capacity
 MIN_CURRENT = 50        # mA
 SUSTAIN_COUNT = 30      # 30 × 2s = 60s
 CHECK_INTERVAL = 2      # seconds
@@ -47,6 +48,11 @@ def read_current() -> int | None:
     return val // 1000  # µA → mA
 
 
+def read_capacity() -> int | None:
+    """Read battery capacity in percent (0-100)."""
+    return read_sysfs_attr("capacity")
+
+
 def write_shutdown_register():
     """Write 0x55 to UPS register 0x01 to allow power cut."""
     cmd = f"i2cset -y {I2C_BUS} {UPS_ADDR:#x} 0x01 0x55"
@@ -68,6 +74,33 @@ def check_i2c_device() -> bool:
         return "2d" in result.stdout.lower()
     except subprocess.CalledProcessError:
         return False
+
+
+def send_warning(seconds_left: int, reason: str):
+    """Send desktop notification and wall broadcast about impending shutdown."""
+    msg = (f"Battery level critically low! ({reason})\n"
+           f"System will auto-shutdown in ~{seconds_left} seconds.\n"
+           f"Please connect power adapter immediately.")
+
+    # terminal broadcast (works for all logged-in users, SSH or local)
+    try:
+        subprocess.run(["wall", msg], timeout=3)
+    except Exception:
+        pass
+
+    # desktop notification (needs DISPLAY + user DBus)
+    try:
+        subprocess.run([
+            "notify-send", "-u", "critical",
+            "-t", "15000",
+            "BATTERY LOW - SHUTDOWN IMMINENT", msg
+        ], timeout=3, env={
+            **os.environ,
+            "DISPLAY": ":0",
+            "XAUTHORITY": "/home/robotics/.Xauthority",
+        })
+    except Exception:
+        pass
 
 
 def do_shutdown():
@@ -113,21 +146,30 @@ def main():
             v3 = read_cell_voltage(3)
             v4 = read_cell_voltage(4)
             current = read_current()
+            capacity = read_capacity()
 
             # If any read failed, skip this cycle (don't accumulate)
-            if None in (v1, v2, v3, v4, current):
+            if None in (v1, v2, v3, v4, current, capacity):
                 time.sleep(CHECK_INTERVAL)
                 continue
 
             any_low = (v1 < LOW_VOL or v2 < LOW_VOL or
-                       v3 < LOW_VOL or v4 < LOW_VOL)
+                       v3 < LOW_VOL or v4 < LOW_VOL or
+                       capacity < LOW_PERCENT)
 
             if any_low and current < MIN_CURRENT:
                 low_count += 1
+                if low_count == 1:
+                    trigger = ("cell voltage < 3500mV" if
+                               (v1 < LOW_VOL or v2 < LOW_VOL or v3 < LOW_VOL or v4 < LOW_VOL)
+                               else f"capacity < {LOW_PERCENT}%")
+                    send_warning(60, trigger)
                 remaining = 60 - 2 * low_count
                 if remaining > 0:
                     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] "
-                          f"Voltage low — shutdown in {remaining}s",
+                          f"Voltage low — shutdown in {remaining}s "
+                          f"(cells: {v1}/{v2}/{v3}/{v4}mV, "
+                          f"capacity: {capacity}%)",
                           file=sys.stderr)
                 if low_count >= SUSTAIN_COUNT:
                     do_shutdown()
